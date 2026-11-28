@@ -1,0 +1,31 @@
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Temporary files
+tempCodeRunnerFile.py
+*.tmp
+
+# Runtime-generated files
+latest_features.csv
+live_prediction_log.csv
+
+# Editors and operating systems
+.vscode/
+.DS_Store
+
+data/typing_data.csv
+# Private participant data and derived artifacts
+/dataset.csv
+/feature_importance.csv
+/feature_importance.png
+/models/typesense_xgb_model.pkl
+/models/typesense_model.pkl
