@@ -233,3 +233,8 @@ data/typing_data.csv
 # Runtime-generated files
 latest_features.csv
 live_prediction_log.csv
+
+# Private deployment model
+/model.b64
+
+/models/typesense_xgb_model.json

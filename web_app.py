@@ -22,6 +22,7 @@ from typing import Any
 
 import joblib
 import pandas as pd
+from xgboost import XGBClassifier
 from flask import Flask, jsonify, render_template_string, request
 
 
@@ -31,7 +32,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(
 logger = logging.getLogger("typesense-ai")
 
 BASE_DIR = Path(__file__).resolve().parent
-MODEL_PATH = BASE_DIR / "models" / "typesense_xgb_model.pkl"
+MODEL_PATH = BASE_DIR / "models" / "typesense_xgb_model.json"
+SECRET_MODEL_PATH = Path("/etc/secrets/typesense_xgb_model.json")
 ENCODER_PATH = BASE_DIR / "models" / "label_encoder.pkl"
 LATEST_FEATURES_PATH = BASE_DIR / "latest_features.csv"
 DEFAULT_PORT = 5000
@@ -639,9 +641,8 @@ def extract_features(events: Any) -> dict[str, float]:
     }
     return round_features(features)
 
-
 def load_model_artifacts() -> tuple[Any, Any]:
-    """Load trained model and label encoder once, with clear user-facing errors."""
+    """Load the trained XGBoost JSON model and label encoder once."""
     global MODEL, LABEL_ENCODER, MODEL_ERROR
 
     if MODEL is not None and LABEL_ENCODER is not None:
@@ -650,13 +651,24 @@ def load_model_artifacts() -> tuple[Any, Any]:
     if MODEL_ERROR is not None:
         raise RuntimeError(MODEL_ERROR)
 
-    missing = [str(path) for path in (MODEL_PATH, ENCODER_PATH) if not path.exists()]
+    # Use a local model for development, or Render's private Secret File.
+    model_source = MODEL_PATH if MODEL_PATH.exists() else SECRET_MODEL_PATH
+    missing = [
+        str(path)
+        for path in (model_source, ENCODER_PATH)
+        if not path.exists()
+    ]
     if missing:
-        MODEL_ERROR = build_model_artifact_error(missing)
+        MODEL_ERROR = (
+            "Missing model artifact(s): "
+            + ", ".join(missing)
+            + ". Check the private XGBoost JSON model and models/label_encoder.pkl."
+        )
         raise RuntimeError(MODEL_ERROR)
 
     try:
-        MODEL = joblib.load(MODEL_PATH)
+        MODEL = XGBClassifier()
+        MODEL.load_model(str(model_source))
         LABEL_ENCODER = joblib.load(ENCODER_PATH)
     except Exception as exc:
         MODEL_ERROR = f"Could not load model artifacts: {exc}"
@@ -670,20 +682,26 @@ def build_model_artifact_error(missing: list[str]) -> str:
     return (
         "Missing model artifact(s): "
         + ", ".join(missing)
-        + ". Expected files are models/typesense_xgb_model.pkl and "
+        + ". Expected files are models/typesense_xgb_model.json and "
         + "models/label_encoder.pkl. Run `python models/train_model.py` before "
         + "starting the app, then include the generated files in your deployment."
     )
 
 
 def validate_model_artifacts_at_startup() -> None:
-    """Log helpful deployment diagnostics without preventing the UI from loading."""
-    missing = [str(path) for path in (MODEL_PATH, ENCODER_PATH) if not path.exists()]
+    """Log model artifact availability without preventing the UI from loading."""
+    model_source = MODEL_PATH if MODEL_PATH.exists() else SECRET_MODEL_PATH
+    missing = [
+        str(path)
+        for path in (model_source, ENCODER_PATH)
+        if not path.exists()
+    ]
+
     if missing:
-        logger.error(build_model_artifact_error(missing))
+        logger.error("Missing model artifact(s): %s", ", ".join(missing))
         return
 
-    logger.info("Model artifacts found: %s and %s", MODEL_PATH, ENCODER_PATH)
+    logger.info("Model artifacts found and ready.")
 
 
 def get_port() -> int:
@@ -796,4 +814,4 @@ validate_model_artifacts_at_startup()
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=get_port(), debug=True, use_reloader=False)
+    app.run(host="0.0.0.0", port=get_port(), debug=False, use_reloader=False)
